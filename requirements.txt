@@ -1,0 +1,7 @@
+kurigram
+tgcrypto
+pymongo
+aiohttp
+gallery-dl
+yt-dlp[default,curl-cffi]
+instaloader
