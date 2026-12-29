@@ -23,6 +23,7 @@
 - ⏳ Limit on simultaneous downloads to protect the server
 - 🔐 Force subscribe support
 - 👥 User stats and new user logs
+- 📢 Broadcast to all users, with automatic removal of blocked and deleted accounts
 
 ## 🚀 Deploy
 
@@ -48,7 +49,7 @@ Do not put quotes around values in `.env`, and never commit this file.
 
 1. Fork this repo.
 2. On Render, create a new **Web Service** and connect your fork.
-3. Choose the **Docker** runtime.
+3. Choose the **Docker** runtime 
 4. Add the environment variables and deploy.
 
 ## ⚙️ Environment Variables
@@ -91,9 +92,17 @@ Bot name and support links can be changed in `config.py`.
 |---|---|---|
 | `/start` | Everyone | Start the bot |
 | `/stats` | Owner | Users, downloads and uptime |
+| `/broadcast` | Owner | Reply to any message to send it to all users |
 | `/restart` | Owner | Restart the bot |
 
 To download, just send a Reel or Post link.
+
+### 📢 Broadcast
+
+1. Send the message (text, photo or video) to the bot.
+2. Reply to it with `/broadcast`.
+
+You get live progress and a final report. Users who blocked the bot and deleted accounts are removed from the database during the broadcast.
 
 ## ⚠️ Limitations
 
