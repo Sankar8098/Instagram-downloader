@@ -1,12 +1,9 @@
 START_IMAGE = "https://i.ibb.co/DP6gZ7TH/photo-2026-09-10-20-55-28.jpg"
 
 WELCOME_TEXT = (
-    "👋 **Welcome to Instagram Downloader**\n\n"
-    "Drop a public reel or post link in bot or in your group, and I will send it "
-    "right back in the best available quality, with live progress.\n\n"
-    "🟢 **Zero quality loss**\n"
-    "🔵 **No re-uploading**\n"
-    "🟡 **Super fast download speed**\n\n"
-    "🎁 __This bot is always free for every user.__\n\n"
-    "🔗 **Supported:** Public reels and posts"
+    "👋 **வணக்கம்!**\n\n"
+    "🔗 பொதுவில் உள்ள Instagram ரீல் அல்லது பதிவின் இணைப்பை இங்கேயோ உங்கள் குழுவிலோ அனுப்புங்கள்.\n\n"
+    "📥 கிடைக்கும் சிறந்த தரத்தில் வீடியோ அல்லது படத்தைப் பதிவிறக்கி அனுப்புகிறேன். "
+    "பதிவிறக்க நிலையை இங்கே பார்க்கலாம்.\n\n"
+    "🎁 இந்தச் சேவை அனைவருக்கும் இலவசம்."
 )

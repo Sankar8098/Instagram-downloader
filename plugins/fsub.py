@@ -10,15 +10,13 @@ from config import OWNER, AUTH_CHANNELS
 FSUB_PIC = os.environ.get("FSUB_PIC", "https://i.ibb.co/hJzKT4fv/photo.jpg")
 SUCCESS_PIC = os.environ.get("SUCCESS_PIC", "https://i.ibb.co/C3DWKpxV/photo.jpg")
 
-FSUB_TEXT = """**👋 ʜᴇʏ {}, 🔐 sᴜʙsᴄʀɪᴘᴛɪᴏɴ ʀᴇǫᴜɪʀᴇᴅ
+FSUB_TEXT = """👋 **வணக்கம், {}!**
 
-Tᴏ ᴄᴏɴᴛɪɴᴜᴇ ᴜsɪɴɢ ᴛʜɪs ʙᴏᴛ, ᴘʟᴇᴀsᴇ ᴊᴏɪɴ ᴏᴜʀ ᴜᴘᴅᴀᴛᴇs ᴄʜᴀɴɴᴇʟ 💬
-Sᴇʀᴠᴇʀ ʟᴏᴀᴅ ɪs ʜɪɢʜ, sᴏ ᴀᴄᴄᴇss ɪs ʟɪᴍɪᴛᴇᴅ ᴛᴏ ᴏᴜʀ ᴄʜᴀɴɴᴇʟ ᴍᴇᴍʙᴇʀs ᴏɴʟʏ. 🚀**"""
+இந்தச் சேவையைப் பயன்படுத்தக் கீழே உள்ள சேனல்களில் சேருங்கள். பிறகு **மீண்டும் சரிபார்** பொத்தானை அழுத்துங்கள்."""
 
-FSUB_SUCCESS = """**🎉 ᴡᴇʟᴄᴏᴍᴇ ᴀʙᴏᴀʀᴅ, {}!
+FSUB_SUCCESS = """🎉 **வணக்கம், {}!**
 
-ᴛʜᴀɴᴋs ᴀ ʟᴏᴛ ғᴏʀ ᴊᴏɪɴɪɴɢ. ʏᴏᴜ'ʀᴇ ᴀʟʟ sᴇᴛ ᴀɴᴅ ᴄᴀɴ ɴᴏᴡ ᴜsᴇ ᴛʜᴇ sᴇʀᴠɪᴄᴇ ғʀᴇᴇʟʏ.
-ᴡᴇ'ʀᴇ ʜᴀᴘᴘʏ ᴛᴏ ʜᴀᴠᴇ ʏᴏᴜ ᴡɪᴛʜ ᴜs ❤️.**"""
+சேர்ந்ததற்கு நன்றி! இப்போது Instagram இணைப்பை அனுப்பலாம்."""
 
 # channel_id -> (title, invite_link), taaki har message par naya link na bane
 CHANNEL_LINKS = {}
@@ -78,7 +76,7 @@ async def get_fsub(bot: Client, message: Message) -> bool:
                 title, link = missing[i + j]
                 row.append(InlineKeyboardButton(f"{i + j + 1}. {title}", url=link))
         buttons.append(row)
-    buttons.append([InlineKeyboardButton("🔄 𝖳𝗋𝗒 𝖠𝗀𝖺𝗂𝗇", callback_data="fsub_check")])
+    buttons.append([InlineKeyboardButton("🔄 மீண்டும் சரிபார்", callback_data="fsub_check")])
     await message.reply_photo(
         photo=FSUB_PIC,
         caption=FSUB_TEXT.format(message.from_user.mention),
@@ -95,7 +93,7 @@ async def global_fsub_checker(client: Client, message: Message):
 async def fsub_try_again(client: Client, query: CallbackQuery):
     user = query.from_user
     if not await check_all_channels_joined(client, user.id):
-        return await query.answer("❌ Join Fsub Channel First.", show_alert=True)
+        return await query.answer("❌ முதலில் பட்டியலில் உள்ள எல்லா சேனல்களிலும் சேருங்கள்.", show_alert=True)
     await query.answer()
     try:
         await query.message.delete()
@@ -107,7 +105,7 @@ async def fsub_try_again(client: Client, query: CallbackQuery):
             chat_id=user.id,
             photo=SUCCESS_PIC,
             caption=FSUB_SUCCESS.format(user.mention),
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("▶️ 𝖲𝗍𝖺𝗋𝗍", url=f"https://telegram.me/{bot_user.username}?start=start")]])
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("▶️ தொடங்கு", url=f"https://telegram.me/{bot_user.username}?start=start")]])
         )
     except Exception as e:
         logging.error(f"Failed to send welcome message to {user.id}: {e}")

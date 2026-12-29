@@ -45,7 +45,7 @@ class Progress:
             f"**{title}**\n\n"
             f"`{'█' * filled}{'░' * (12 - filled)}` **{ratio:.0%}**\n\n"
             f"📦 {size(done)} / {size(total)}\n"
-            f"⚡ {size(speed)}/s  •  ⏳ {int(eta)}s"
+            f"⚡ {size(speed)}/s  •  ⏳ {int(eta)} வினாடிகள்"
         )
         try:
             await self.status.edit_text(text)
@@ -109,28 +109,28 @@ async def handle_link(client: Client, message: Message):
     private = message.chat.type == enums.ChatType.PRIVATE
     if not url:
         if private:  # group me bina link wale message ignore
-            await message.reply_text("❌ Instagram ka reel ya post link bhejo.")
+            await message.reply_text("❌ Instagram ரீல் அல்லது பதிவின் இணைப்பை அனுப்புங்கள்.")
         return
 
     # anonymous admin / channel ke naam se message me from_user nahi hota
     sender = message.from_user or message.sender_chat
     user_id = sender.id if sender else message.chat.id
     if user_id in BUSY:
-        await message.reply_text("⏳ Pehle wala download complete hone do.")
+        await message.reply_text("⏳ முந்தைய பதிவிறக்கம் முடியும் வரை காத்திருங்கள்.")
         return
 
     BUSY.add(user_id)
     status = None
     try:
-        status = await message.reply_text("⏳ **Queue me hai...**")
+        status = await message.reply_text("⏳ **உங்கள் கோரிக்கை வரிசையில் உள்ளது...**")
         async with SEMAPHORE:
-            await status.edit_text("📥 **Original quality me download ho raha hai...**")
+            await status.edit_text("📥 **சிறந்த தரத்தில் பதிவிறக்குகிறேன்...**")
             with tempfile.TemporaryDirectory() as tmp:
                 bar = Progress(status, 3 if private else 6)
                 files = await instagram.download(url, Path(tmp), bar.update)
                 many = len(files) > 1
-                count = f" ({len(files)} files)" if many else ""
-                await status.edit_text(f"📤 **Upload ho raha hai{count}...**")
+                count = f" ({len(files)} கோப்புகள்)" if many else ""
+                await status.edit_text(f"📤 **பதிவேற்றுகிறேன்{count}...**")
                 videos = sum(f.suffix.lower() in instagram.VIDEO_EXT for f in files)
                 summary = captions.post_summary(videos, len(files) - videos)
                 is_reel = "/reel" in url.lower()
@@ -138,10 +138,10 @@ async def handle_link(client: Client, message: Message):
                 meta = instagram.read_meta(Path(tmp) / "media")
                 for i, path in enumerate(files, 1):
                     if path.stat().st_size > config.MAX_FILE_SIZE:
-                        await message.reply_text(f"⚠️ File {i} 2GB se badi hai, skip ki.")
+                        await message.reply_text(f"⚠️ கோப்பு எண் {i} 2 GB அளவைத் தாண்டுவதால் அதை அனுப்ப முடியவில்லை.")
                         continue
                     await send_file(client, message, path, meta, i, len(files),
-                                    bar, f"📤 Uploading {i}/{len(files)}" if many else "📤 Uploading",
+                                    bar, f"📤 பதிவேற்றுகிறேன் {i}/{len(files)}" if many else "📤 பதிவேற்றுகிறேன்",
                                     is_reel, summary)
                     sent += 1
         await asyncio.to_thread(db_manager.add_download, user_id, sent)
@@ -151,6 +151,6 @@ async def handle_link(client: Client, message: Message):
     except Exception as e:
         print(f"❌ Error for {url}: {e!r}")
         if status:
-            await status.edit_text("❌ Kuch error aa gaya. Dobara try karo.")
+            await status.edit_text("❌ பிழை ஏற்பட்டது. மீண்டும் முயற்சி செய்யுங்கள்.")
     finally:
         BUSY.discard(user_id)

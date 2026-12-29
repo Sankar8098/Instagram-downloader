@@ -197,9 +197,9 @@ def read_meta(media: Path) -> dict:
 async def download(url: str, folder: Path, progress=None) -> list[Path]:
     async def on_line(line: str):
         _, vcodec, *values = line.split("|")
-        label = "Audio" if vcodec == "none" else "Video"
+        label = "ஆடியோவை" if vcodec == "none" else "வீடியோவை"
         if progress and len(values) == 4:
-            await progress(f"📥 Downloading {label}", *map(_number, values))
+            await progress(f"📥 {label} பதிவிறக்குகிறேன்", *map(_number, values))
 
     media = folder / "media"
     saved = folder / "fallback"
@@ -252,8 +252,8 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
 
     print(f"download failed for {url}:\n{log}")
     raise DownloadError(
-        "Download nahi ho paya. Post private/delete ho sakta hai, "
-        "ya Instagram ne bina login access rok diya hai. Thodi der baad try karo."
+        "பதிவிறக்க முடியவில்லை. பதிவு தனிப்பட்டதாக இருக்கலாம் அல்லது நீக்கப்பட்டிருக்கலாம். "
+        "Instagram உள்நுழையச் சொல்லலாம். சிறிது நேரம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்."
     )
 
 
@@ -264,7 +264,7 @@ async def _audio_codec(path: Path) -> str:
             "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(path), timeout=30,
         )
     except (FileNotFoundError, asyncio.TimeoutError) as exc:
-        raise DownloadError("Audio check failed. Check FFmpeg and ffprobe.") from exc
+        raise DownloadError("ஆடியோவைச் சரிபார்க்க முடியவில்லை. நிர்வாகி FFmpeg மற்றும் ffprobe அமைப்புகளைச் சரிபார்க்க வேண்டும்.") from exc
     return out.strip() if code == 0 else ""
 
 

@@ -57,9 +57,9 @@ def validate_config() -> bool:
 
 async def notify_owner_restart() -> None:
     text = (
-        f"♻️ **{config.BOT_NAME} Restarted!**\n\n"
-        f"**Version:** {config.BOT_VERSION}\n"
-        f"**Time:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+        f"♻️ **{config.BOT_NAME} மீண்டும் இயங்குகிறது!**\n\n"
+        f"**பதிப்பு:** {config.BOT_VERSION}\n"
+        f"**நேரம்:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
     )
     try:
         await app.send_message(config.OWNER, text)

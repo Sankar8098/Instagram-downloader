@@ -23,21 +23,21 @@ async def start_command(client: Client, message: Message):
             url=START_IMAGE, prefer_large_media=True, show_above_text=True
         ),
         reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("📂 Source Code", url="https://github.com/Steve-Botz/Insta-Downloader-Bot")
+            InlineKeyboardButton("📂 மூலக் குறியீடு", url="https://github.com/Steve-Botz/Insta-Downloader-Bot")
         ]]),
     )
     user = message.from_user
     if user:
-        name = f"{user.first_name or ''} {user.last_name or ''}".strip() or "User"
-        username = f"@{user.username}" if user.username else "None"
+        name = f"{user.first_name or ''} {user.last_name or ''}".strip() or "பயனர்"
+        username = f"@{user.username}" if user.username else "இல்லை"
 
         if db_manager.add_user(user.id, name) and config.LOG_CHANNEL:
             log_text = (
                 "#NewUserStartBot\n\n"
-                "👤 User Info\n"
+                "👤 பயனர் விவரம்\n"
                 f"🆔 ID: {user.id}\n"
-                f"🗒️ Name: {name}\n"
-                f"📜 Username: {username}"
+                f"🗒️ பெயர்: {name}\n"
+                f"📜 பயனர் பெயர்: {username}"
             )
             try:
                 await client.send_message(config.LOG_CHANNEL, log_text)
@@ -50,19 +50,19 @@ async def stats_command(client: Client, message: Message):
     users, downloads = await asyncio.to_thread(db_manager.stats)
     hours, rem = divmod(int(time.time() - START_TIME), 3600)
     await message.reply_text(
-        f"📊 **{config.BOT_NAME} Stats**\n\n"
-        f"👥 Users: `{users}`\n"
-        f"📥 Files Downloaded: `{downloads}`\n"
-        f"⏱ Uptime: `{hours}h {rem // 60}m`\n"
-        f"📊 Version: `V{config.BOT_VERSION}`"
+        f"📊 **{config.BOT_NAME} புள்ளிவிவரங்கள்**\n\n"
+        f"👥 பயனர்கள்: `{users}`\n"
+        f"📥 பதிவிறக்கிய கோப்புகள்: `{downloads}`\n"
+        f"⏱ இயங்கிய நேரம்: `{hours} மணி {rem // 60} நிமிடம்`\n"
+        f"📊 பதிப்பு: `V{config.BOT_VERSION}`"
     )
 
 
 @Client.on_message(OWNER_ONLY & filters.command("restart"))
 async def restart_bot(_, message: Message):
-    steve = await message.reply_text("**🔄 Restarting bot...**")
+    steve = await message.reply_text("**🔄 பாட்டை மீண்டும் தொடங்குகிறேன்...**")
     await asyncio.sleep(3)
-    await steve.edit("**✅ Bot restarted successfully**")
+    await steve.edit("**✅ மறுதொடக்கத்துக்குத் தயார்**")
     os.execl(sys.executable, sys.executable, *sys.argv)
 
 
@@ -86,32 +86,32 @@ async def copy_to_user(source: Message, user_id: int) -> str:
 async def broadcast_command(_, message: Message):
     source = message.reply_to_message
     if not source:
-        return await message.reply_text("**Jis message ko broadcast karna hai, uspe reply karke /broadcast bhejo.**")
+        return await message.reply_text("**அனைவருக்கும் அனுப்ப வேண்டிய செய்திக்குப் பதிலாக /broadcast அனுப்புங்கள்.**")
     if BROADCAST_LOCK.locked():
-        return await message.reply_text("**⏳ Ek broadcast pehle se chal raha hai.**")
+        return await message.reply_text("**⏳ ஏற்கெனவே ஒரு செய்தி அனைவருக்கும் அனுப்பப்பட்டு வருகிறது.**")
 
     async with BROADCAST_LOCK:
         users = await asyncio.to_thread(db_manager.broadcast_users)
-        status = await message.reply_text(f"**📢 Broadcast started: {len(users)} users**")
+        status = await message.reply_text(f"**📢 {len(users)} பயனர்களுக்குச் செய்தி அனுப்பத் தொடங்கிவிட்டேன்**")
         count = {"success": 0, "blocked": 0, "failed": 0}
 
         def report(title: str, done: int) -> str:
             return (
                 f"**{title}**\n\n"
-                f"👥 Total: `{len(users)}`\n"
-                f"📤 Done: `{done}`\n"
-                f"✅ Success: `{count['success']}`\n"
-                f"🗑 Blocked (DB se delete): `{count['blocked']}`\n"
-                f"❌ Failed: `{count['failed']}`"
+                f"👥 மொத்தம்: `{len(users)}`\n"
+                f"📤 முடிந்தவை: `{done}`\n"
+                f"✅ அனுப்பியவை: `{count['success']}`\n"
+                f"🗑 பட்டியலிலிருந்து நீக்கப்பட்டவர்கள்: `{count['blocked']}`\n"
+                f"❌ தோல்வி: `{count['failed']}`"
             )
 
         for done, user_id in enumerate(users, 1):
             count[await copy_to_user(source, user_id)] += 1
             if done % 25 == 0:
                 try:
-                    await status.edit_text(report("📢 Broadcasting...", done))
+                    await status.edit_text(report("📢 செய்தி அனுப்புகிறேன்...", done))
                 except Exception:
                     pass
             await asyncio.sleep(0.05)
 
-        await message.reply_text(report("✅ Broadcast completed", len(users)))
+        await message.reply_text(report("✅ செய்தி அனுப்பும் பணி முடிந்தது", len(users)))

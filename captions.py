@@ -28,17 +28,17 @@ def post_summary(videos: int, photos: int) -> str:
         return ""
     parts = []
     if photos:
-        parts.append(f"🖼 {photos} Photo{'s' if photos > 1 else ''}")
+        parts.append(f"🖼 {photos} {'படம்' if photos == 1 else 'படங்கள்'}")
     if videos:
-        parts.append(f"🎬 {videos} Video{'s' if videos > 1 else ''}")
-    return f"📥 <b>{videos + photos} files:</b> " + "  •  ".join(parts)
+        parts.append(f"🎬 {videos} {'வீடியோ' if videos == 1 else 'வீடியோக்கள்'}")
+    return f"📥 <b>{videos + photos} கோப்புகள்</b> " + "  •  ".join(parts)
 
 
 def build(meta: dict, index: int, total: int, is_video: bool, size: int, resolution: str = "",
           is_reel: bool = False, summary: str = "") -> str:
-    title = "🎬 <b>Instagram Video</b>" if is_video else "🖼 <b>Instagram Photo</b>"
+    title = "🎬 <b>Instagram வீடியோ</b>" if is_video else "🖼 <b>Instagram படம்</b>"
     if is_reel and total == 1:
-        title = "🎬 <b>Instagram Reel</b>"
+        title = "🎬 <b>Instagram ரீல்</b>"
     if total > 1:
         title += f"  <b>{index}/{total}</b>"
     lines = [title, "━━━━━━━━━━━━━━"]
@@ -67,5 +67,5 @@ def build(meta: dict, index: int, total: int, is_video: bool, size: int, resolut
     if first and text:
         lines.append(f"\n<blockquote expandable>{escape(_cut(text, CAPTION_LIMIT))}</blockquote>")
 
-    lines.append(f"\n✨ <b>Downloaded via {escape(config.BOT_NAME)}</b>")
+    lines.append(f"\n✨ <b>{escape(config.BOT_NAME)} மூலம் பதிவிறக்கப்பட்டது</b>")
     return "\n".join(lines)
