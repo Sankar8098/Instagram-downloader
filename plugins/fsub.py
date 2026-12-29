@@ -3,11 +3,10 @@ import os
 from pyrogram import Client, filters, StopPropagation
 from pyrogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 from pyrogram.errors import UserNotParticipant, ChatAdminRequired
-from config import OWNER
+from config import OWNER, AUTH_CHANNELS
 
 # ───────────── Force Subscribe Settings ─────────────
 # ek se zyada channel ho to space se alag karo
-AUTH_CHANNELS = list(map(int, os.environ.get("AUTH_CHANNEL", "-1002553442366").split()))
 FSUB_PIC = os.environ.get("FSUB_PIC", "https://i.ibb.co/hJzKT4fv/photo.jpg")
 SUCCESS_PIC = os.environ.get("SUCCESS_PIC", "https://i.ibb.co/C3DWKpxV/photo.jpg")
 
