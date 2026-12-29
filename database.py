@@ -31,6 +31,13 @@ class DatabaseManager:
         total = list(self.users.aggregate([{"$group": {"_id": None, "n": {"$sum": "$downloads"}}}]))
         return self.users.count_documents({}), (total[0]["n"] if total else 0)
 
+    def broadcast_users(self) -> list[int]:
+        query = {"name": {"$exists": True}}
+        return [u["user_id"] for u in self.users.find(query, {"user_id": 1})]
+
+    def delete_user(self, user_id: int):
+        self.users.delete_one({"user_id": user_id})
+
     def close(self):
         self.client.close()
 
