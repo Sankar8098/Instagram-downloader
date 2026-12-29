@@ -70,9 +70,8 @@ def _number(value: str) -> float:
 def _commands(url: str, media: Path) -> list[list[str]]:
     ytdlp = [
         sys.executable, "-m", "yt_dlp", "--ignore-config",
-        # pre-merged mp4 aksar 720p hota hai, isliye video + audio alag le kar merge
-        # ffmpeg na ho to merge nahi hota (video bina audio = GIF), tab pre-merged file lo
-        "-f", "bv*+ba/b" if shutil.which("ffmpeg") else "b",
+        # Prefer explicit separate streams over a video-only URL marked as muxed.
+        "-f", "bv+ba" if shutil.which("ffmpeg") else "b",
         "-S", "res,vcodec:h264,br",
         "--merge-output-format", "mp4",
         "--newline",
@@ -94,7 +93,12 @@ def _commands(url: str, media: Path) -> list[list[str]]:
         url,
     ]
     # /p/ me photos/carousel ho sakte hain (yt-dlp photo download nahi karta)
-    return [gallery, ytdlp] if "/p/" in url else [ytdlp, gallery]
+    commands = [ytdlp]
+    if shutil.which("ffmpeg"):
+        combined = ytdlp.copy()
+        combined[combined.index("-f") + 1] = "b[ext=mp4]/b"
+        commands.append(combined)
+    return [gallery, *commands] if "/p/" in url else [*commands, gallery]
 
 
 def _post_media_url(url: str) -> str:
@@ -198,31 +202,53 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
             await progress(f"📥 Downloading {label}", *map(_number, values))
 
     media = folder / "media"
+    saved = folder / "fallback"
+    best = None
     log = ""
-    for cmd in _commands(url, media):
-        shutil.rmtree(media, ignore_errors=True)  # pichli adhuri files hatao
-        media.mkdir()
-        try:
-            code, _, err = await _run(*cmd, timeout=config.DOWNLOAD_TIMEOUT, on_line=on_line)
-        except asyncio.TimeoutError:
-            log += "\ntimeout"
-            continue
-        log += err[-1500:]
-        files = sorted(
-            f for f in media.iterdir() if f.suffix.lower() in VIDEO_EXT | IMAGE_EXT
-        )
-        if files and code == 0:
-            return files
-
-    # Instagram ke anonymous API changes ki wajah se gallery-dl kabhi-kabhi
-    # public photo post par 401 deta hai, jabki public media redirect available
-    # rehta hai. Is fallback se single-image /p/ posts bhi download ho jaate hain.
+    commands = _commands(url, media)
     if "/p/" in url:
+        commands.append(None)  # Instaloader also handles mixed carousels.
+
+    for cmd in commands:
         shutil.rmtree(media, ignore_errors=True)
         media.mkdir()
-        files = await _download_public_post_media(url, media)
-        if files:
+        if cmd is None:
+            files = await _download_public_post_media(url, media)
+        else:
+            try:
+                code, _, err = await _run(*cmd, timeout=config.DOWNLOAD_TIMEOUT, on_line=on_line)
+            except asyncio.TimeoutError:
+                log += "\ntimeout"
+                continue
+            log += err[-1500:]
+            if code:
+                continue
+            files = sorted(
+                f for f in media.iterdir() if f.suffix.lower() in VIDEO_EXT | IMAGE_EXT
+            )
+        if not files:
+            continue
+
+        # Keep the whole post and its metadata together. yt-dlp may omit photos.
+        videos = [f for f in files if f.suffix.lower() in VIDEO_EXT]
+        with_audio = sum(bool(codec) for codec in await asyncio.gather(
+            *(_audio_codec(f) for f in videos)
+        ))
+        score = (len(files), with_audio, len(videos))
+        if best is not None and score <= best[0]:
+            continue
+        if with_audio == len(videos):
             return files
+        print("Missing audio stream, trying another Instagram format")
+        shutil.rmtree(saved, ignore_errors=True)
+        media.rename(saved)
+        best = (score, files)
+
+    if best is not None:
+        # A genuinely silent original should still be delivered.
+        shutil.rmtree(media, ignore_errors=True)
+        saved.rename(media)
+        return best[1]
 
     print(f"download failed for {url}:\n{log}")
     raise DownloadError(
@@ -231,29 +257,35 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
     )
 
 
-async def ensure_audio(path: Path) -> Path:
-    """Bina audio wali video ko Telegram GIF bana deta hai, isliye silent audio jodo."""
+async def _audio_codec(path: Path) -> str:
     try:
         code, out, _ = await _run(
-            "ffprobe", "-v", "error", "-select_streams", "a",
-            "-show_entries", "stream=index", "-of", "csv=p=0", str(path), timeout=30,
+            "ffprobe", "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(path), timeout=30,
         )
-        if code != 0 or out.strip():
-            return path
-        fixed = path.with_name(f"{path.stem}_audio.mp4")
+    except (FileNotFoundError, asyncio.TimeoutError) as exc:
+        raise DownloadError("Audio check failed. Check FFmpeg and ffprobe.") from exc
+    return out.strip() if code == 0 else ""
+
+
+async def ensure_audio(path: Path) -> Path:
+    """Keep source audio, converting incompatible tracks to AAC for Telegram."""
+    codec = await _audio_codec(path)
+    if not codec or (codec == "aac" and path.suffix.lower() == ".mp4"):
+        return path
+    fixed = path.with_name(f"{path.stem}_audio.mp4")
+    try:
         code, _, err = await _run(
             "ffmpeg", "-y", "-v", "error", "-i", str(path),
-            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
-            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
-            "-shortest", "-movflags", "+faststart", str(fixed), timeout=120,
+            "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+            "-c:a", "copy" if codec == "aac" else "aac",
+            "-movflags", "+faststart", str(fixed), timeout=120,
         )
-        if code == 0:
+        if code == 0 and await _audio_codec(fixed) == "aac":
             return fixed
-        print(f"⚠️ silent audio add failed: {err[-500:]}")
-    except FileNotFoundError:
-        print("⚠️ ffmpeg/ffprobe nahi mila - Docker runtime use karo")
-    except Exception as e:
-        print(f"⚠️ ensure_audio failed: {e}")
+        print(f"Audio conversion failed: {err[-500:]}")
+    except (FileNotFoundError, asyncio.TimeoutError) as exc:
+        print(f"Audio conversion failed: {exc}")
     return path
 
 
@@ -284,3 +316,4 @@ async def video_info(path: Path) -> dict:
     except Exception as e:
         print(f"⚠️ video info failed: {e}")
     return info
+
