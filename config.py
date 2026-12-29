@@ -1,20 +1,21 @@
 import os
 
-API_ID = int(os.getenv("API_ID"))
-API_HASH = os.getenv("API_HASH")
-BOT_TOKEN = os.getenv("BOT_TOKEN")
+API_ID = int(os.getenv("API_ID", ""))
+API_HASH = os.getenv("API_HASH", "")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 
 # MongoDB Configuration
-MONGODB_URI = os.getenv("MONGODB_URI")
+MONGODB_URI = os.getenv("MONGODB_URI", "")
 DATABASE_NAME = "Cluster0"
 USERS_COLLECTION = "users"
 
 # Port
 PORT = int(os.getenv("PORT", "10000"))
 
-# Owner & Fsub & Logging Configuration
-OWNER = int(os.getenv("OWNER", "6317211079"))
-LOG_CHANNEL = int(os.getenv("LOG_CHANNEL", "-1002421781174"))  # Set your Log Channel id
+# Owner & Fsub & Logging & Auth FSUB Configuration
+OWNER = int(os.getenv("OWNER", "0"))
+LOG_CHANNEL = int(os.getenv("LOG_CHANNEL", "0"))  # Set your Log Channel id
+AUTH_CHANNELS = list(map(int, os.environ.get("AUTH_CHANNEL", "0").split()))
 
 # Bot Settings
 BOT_NAME = "@SteveInstaSaverBot"
