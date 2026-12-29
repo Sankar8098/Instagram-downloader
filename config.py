@@ -7,13 +7,13 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 # MongoDB Configuration
 MONGODB_URI = os.getenv("MONGODB_URI", "")
 DATABASE_NAME = "Cluster0"
-USERS_COLLECTION = "users"
+USERS_COLLECTION = os.getenv("USERS_COLLECTION") or "instagram_downloader_users"
 
 # Port
 PORT = int(os.getenv("PORT", "10000"))
 
 # Owner & Fsub & Logging & Auth FSUB Configuration
-OWNER = int(os.getenv("OWNER", "0"))
+OWNER = int(os.getenv("OWNER") or os.getenv("OWNER_ID") or "0")
 LOG_CHANNEL = int(os.getenv("LOG_CHANNEL", "0"))  # Set your Log Channel id
 AUTH_CHANNELS = list(map(int, os.environ.get("AUTH_CHANNEL", "0").split()))
 
