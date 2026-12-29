@@ -1,12 +1,13 @@
 """Instagram media downloader - sirf public post/reel (yt-dlp + gallery-dl + ffmpeg)."""
 import asyncio
+import base64
 import json
 import re
 import shutil
 import sys
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
 import config
@@ -248,34 +249,158 @@ def _failure_reason(err: str) -> str:
     return "unclassified"
 
 
+def _alternate_formats(video: Path, url: str):
+    """Try distinct renditions from this Reel's saved metadata, not a fresh post lookup."""
+    infos = list(video.parent.glob("*.info.json"))
+    if len(infos) != 1:
+        return
+    try:
+        info = json.loads(infos[0].read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        return
+    if info.get("id") != urlsplit(url).path.rstrip("/").split("/")[-1]:
+        return
+
+    choices = []
+    seen = set()
+    for fmt in info.get("formats") or []:
+        source = fmt.get("url")
+        fid = str(fmt.get("format_id", ""))
+        if not source or source == info.get("url") or fid == str(info.get("format_id")):
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", fid) or fmt.get("ext") not in ("mp4", "m4a"):
+            continue
+        parts = urlsplit(source)
+        if parts.path in seen or fmt.get("acodec") == "none":
+            continue
+        # Some Instagram video_versions have no codec fields, even for bare DASH.
+        tag = ""
+        try:
+            encoded = parse_qs(parts.query).get("efg", [""])[0]
+            tag = json.loads(base64.urlsafe_b64decode(encoded + "===")).get("vencode_tag") or ""
+        except (ValueError, AttributeError):
+            pass
+        if fmt.get("vcodec") == "none" or fmt.get("ext") == "m4a" or "audio" in tag:
+            rank = 0
+        elif "progressive" in tag or fmt.get("acodec"):
+            rank = 1
+        elif fid.startswith("dash-") or ".dash_" in tag:
+            continue
+        else:
+            rank = 2
+        choices.append((rank, fid))
+        seen.add(parts.path)
+    print(f"Distinct alternate Reel formats: {len(choices)}")
+    for _, fid in sorted(choices)[:3]:
+        yield ["--load-info-json", str(infos[0]), "-f", fid]
+
+
+async def _stream_duration(path: Path, stream: str) -> float:
+    code, out, _ = await _run(
+        "ffprobe", "-v", "error", "-select_streams", stream,
+        "-show_entries", "stream=duration", "-of", "csv=p=0", str(path), timeout=20,
+    )
+    return _number(out.strip()) if not code else 0
+
+
+async def _graphql_download(url, media, progress):
+    import ig_public
+    code = urlsplit(url).path.rstrip("/").split("/")[-1]
+    files = []
+    async with ig_public.session() as client:
+        result = await ig_public.lookup(client, url, code, config.MAX_FILES)
+        if not result:
+            return []
+        items, meta = result
+        for index, (kind, urls, audio) in enumerate(items, 1):
+            image = kind == "photo"
+            target = media / (f"{index:03d}.jpg" if image else f"{index:03d}.mp4")
+            label = f"📥 பதிவிறக்குகிறேன் {index}/{len(items)}"
+            if image:
+                await ig_public.save(client, urls[0], target, config.MAX_FILE_SIZE, progress, label)
+                files.append(target)
+                continue
+            selected = None
+            for option, src in enumerate(urls[:3]):
+                candidate = media / f"{index:03d}_{option}.mp4"
+                try:
+                    await ig_public.save(client, src, candidate, config.MAX_FILE_SIZE, progress, label)
+                    if not await _stream_duration(candidate, "v:0"):
+                        continue
+                    if await _audio_codec(candidate):
+                        selected = candidate
+                        break
+                    if not target.exists():
+                        candidate.replace(target)
+                    if audio and target.exists() and option == 0:
+                        track = media / f"{index:03d}.m4a"
+                        await ig_public.save(client, audio, track, config.MAX_FILE_SIZE, progress,
+                                             "📥 ஆடியோவைப் பதிவிறக்குகிறேன்")
+                        muxed = media / f"{index:03d}_merged.mp4"
+                        if await _mux_track(target, track, muxed):
+                            selected = muxed
+                            break
+                except (OSError, ValueError, ig_public.aiohttp.ClientError):
+                    continue
+            if not selected and not target.exists():
+                return []
+            files.append(selected or target)
+        (media / "post.json").write_text(json.dumps(meta), encoding="utf8")
+        print(f"GraphQL: {len(files)} media files")
+        return files
+
+
+async def _mux_track(video, track, output):
+    codec = await _audio_codec(track)
+    if not codec:
+        return False
+    length = await _stream_duration(video, "v:0")
+    duration = await _stream_duration(track, "a:0")
+    if length and duration and abs(length - duration) > 0.75:
+        return False
+    code, _, _ = await _run(
+        "ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(video), "-i", str(track),
+        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a",
+        "copy" if codec == "aac" else "aac", "-movflags", "+faststart", str(output), timeout=120,
+    )
+    return not code and await _audio_codec(output) == "aac"
+
+
 async def _recover_reel(url: str, video: Path, folder: Path, on_line) -> Path | None:
     """Use only the audio rendition from this same single Reel."""
     track = folder / "source.m4a"
     output = video.with_name("recovered.mp4")
     try:
         attempts = [
+            [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+             "--no-part", "--no-progress", "--retries", "1", "--socket-timeout", "12",
+             "-o", str(track), *selector]
+            for selector in _alternate_formats(video, url)
+        ]
+        attempts += [
             [sys.executable, str(Path(__file__).resolve()), "--page-audio", url, str(track)],
             [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
              "-f", "ba", "-o", str(track), url],
         ]
+        length = await _stream_duration(video, "v:0")
         for cmd in attempts:
             track.unlink(missing_ok=True)
+            track.with_suffix(".m4a.part").unlink(missing_ok=True)
             try:
                 code, _, err = await _run(*cmd, timeout=config.DOWNLOAD_TIMEOUT, on_line=on_line)
             except asyncio.TimeoutError:
                 continue
             if not code and track.is_file() and await _audio_codec(track):
+                audio_length = await _stream_duration(track, "a:0")
+                if length and audio_length and abs(length - audio_length) > 0.75:
+                    print("Skipping mismatched Reel audio duration")
+                    continue
                 break
-            print(f"Reel audio attempt failed: {_failure_reason(err)}")
+            reason = _failure_reason(err) if code else "no usable audio stream"
+            print(f"Reel audio attempt failed: {reason}")
         else:
             return None
-        code, _, _ = await _run(
-            "ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(video), "-i", str(track),
-            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a",
-            "copy" if await _audio_codec(track) == "aac" else "aac",
-            "-movflags", "+faststart", str(output), timeout=120,
-        )
-        if not code and await _audio_codec(output) == "aac":
+        if await _mux_track(video, track, output):
             print("Recovered Reel audio and verified AAC")
             return output
     except (OSError, asyncio.TimeoutError):
@@ -297,14 +422,20 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
     best = None
     recovery_tried = False
     log = ""
-    commands = _commands(url, media)
+    commands = ["graphql", *_commands(url, media)]
     if "/p/" in url:
         commands.append(None)  # Instaloader also handles mixed carousels.
 
     for cmd in commands:
         shutil.rmtree(media, ignore_errors=True)
         media.mkdir()
-        if cmd is None:
+        if cmd == "graphql":
+            try:
+                files = await asyncio.wait_for(_graphql_download(url, media, progress), config.DOWNLOAD_TIMEOUT)
+            except Exception as exc:
+                print(f"GraphQL fallback: {type(exc).__name__}")
+                continue
+        elif cmd is None:
             files = await _download_public_post_media(url, media)
         else:
             try:
@@ -328,15 +459,15 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
             *(_audio_codec(f) for f in videos)
         ))
         score = (len(files), with_audio, len(videos))
-        if best is not None and score <= best[0]:
-            continue
-        if with_audio == len(videos):
+        if with_audio == len(videos) and (best is None or score > best[0]):
             return files
-        if not recovery_tried and len(files) == 1 and "/reel" in url:
+        if cmd != "graphql" and not with_audio and videos and not recovery_tried and len(files) == 1 and "/reel" in url:
             recovery_tried = True
             recovered = await _recover_reel(url, files[0], folder, on_line)
             if recovered:
                 return [recovered]
+        if best is not None and score <= best[0]:
+            continue
         print("Missing audio stream, trying another Instagram format")
         shutil.rmtree(saved, ignore_errors=True)
         media.rename(saved)
@@ -350,7 +481,7 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
             raise DownloadError("இந்த ரீலின் ஆடியோ கிடைக்கவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்.")
         return best[1]
 
-    print(f"download failed for {url}:\n{log}")
+    print(f"Download attempts exhausted: {_failure_reason(log)}")
     raise DownloadError(
         "பதிவிறக்க முடியவில்லை. பதிவு தனிப்பட்டதாக இருக்கலாம் அல்லது நீக்கப்பட்டிருக்கலாம். "
         "Instagram உள்நுழையச் சொல்லலாம். சிறிது நேரம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்."

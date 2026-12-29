@@ -103,7 +103,40 @@ async def send_file(client: Client, message: Message, path: Path, meta: dict, in
             await asyncio.sleep(e.value + 1)
 
 
-@Client.on_message((filters.private | filters.group) & filters.text & ~filters.regex(r"^/"))
+def album_batches(files):
+    for start in range(0, len(files), 10):
+        yield start, files[start:start + 10]
+
+
+async def send_album(message, batch, start, total, meta, summary, status):
+    from pyrogram.types import InputMediaPhoto, InputMediaVideo
+    from pyrogram.errors import BadRequest
+    group = []
+    for index, path in enumerate(batch, start + 1):
+        video = path.suffix.lower() in instagram.VIDEO_EXT
+        if not video and (path.suffix.lower() not in (".jpg", ".jpeg", ".png") or path.stat().st_size > 10*1024**2):
+            return False
+        if video:
+            path = await instagram.ensure_audio(path)
+        info = await instagram.video_info(path) if video else {}
+        res = f"{info['width']}x{info['height']}" if info.get("width") else ""
+        caption = captions.build(meta, index, total, video, path.stat().st_size, res, False, summary) if index == start + 1 else ""
+        cls = InputMediaVideo if video else InputMediaPhoto
+        group.append(cls(str(path), caption=caption, parse_mode=enums.ParseMode.HTML, **info))
+    await status.edit_text(f"📤 ஆல்பத்தை அனுப்புகிறேன் ({start+1}–{start+len(batch)}/{total})")
+    for attempt in range(3):
+        try:
+            await message.reply_media_group(group)
+            return True
+        except BadRequest:
+            return False
+        except FloodWait as exc:
+            if attempt == 2:
+                raise
+            await asyncio.sleep(exc.value + 1)
+
+
+@Client.on_message((filters.private | filters.group) & filters.text & (~filters.regex(r"^/") | filters.command("original")))
 async def handle_link(client: Client, message: Message):
     url = instagram.find_link(message.text)
     private = message.chat.type == enums.ChatType.PRIVATE
@@ -136,14 +169,21 @@ async def handle_link(client: Client, message: Message):
                 is_reel = "/reel" in url.lower()
                 sent = 0
                 meta = instagram.read_meta(Path(tmp) / "media")
-                for i, path in enumerate(files, 1):
-                    if path.stat().st_size > config.MAX_FILE_SIZE:
-                        await message.reply_text(f"⚠️ கோப்பு எண் {i} 2 GB அளவைத் தாண்டுவதால் அதை அனுப்ப முடியவில்லை.")
+                original = message.text.lower().startswith("/original")
+                for start, batch in album_batches(files):
+                    if (not original and len(batch) > 1
+                            and all(p.stat().st_size <= config.MAX_FILE_SIZE for p in batch)
+                            and await send_album(message, batch, start, len(files), meta, summary, status)):
+                        sent += len(batch)
                         continue
-                    await send_file(client, message, path, meta, i, len(files),
-                                    bar, f"📤 பதிவேற்றுகிறேன் {i}/{len(files)}" if many else "📤 பதிவேற்றுகிறேன்",
-                                    is_reel, summary)
-                    sent += 1
+                    for i, path in enumerate(batch, start + 1):
+                        if path.stat().st_size > config.MAX_FILE_SIZE:
+                            await message.reply_text(f"⚠️ கோப்பு எண் {i} 2 GB அளவைத் தாண்டுவதால் அதை அனுப்ப முடியவில்லை.")
+                            continue
+                        await send_file(client, message, path, meta, i, len(files),
+                                        bar, f"📤 பதிவேற்றுகிறேன் {i}/{len(files)}" if many else "📤 பதிவேற்றுகிறேன்",
+                                        is_reel, summary)
+                        sent += 1
         await asyncio.to_thread(db_manager.add_download, user_id, sent)
         await status.delete()
     except instagram.DownloadError as e:

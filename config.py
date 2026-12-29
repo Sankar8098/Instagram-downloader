@@ -18,8 +18,8 @@ LOG_CHANNEL = int(os.getenv("LOG_CHANNEL", "0"))  # Set your Log Channel id
 AUTH_CHANNELS = list(map(int, os.environ.get("AUTH_CHANNEL", "0").split()))
 
 # Bot Settings
-BOT_NAME = "@SteveInstaSaverBot"
-BOT_VERSION = "3.0"
+BOT_NAME = "@InstaThozhanBot"
+BOT_VERSION = "3.1"
 
 # Channel and Support Links
 UPDATE_CHANNEL_URL = "https://t.me/SteveBotz"
