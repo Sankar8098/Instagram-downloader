@@ -19,7 +19,7 @@ AUTH_CHANNELS = list(map(int, os.environ.get("AUTH_CHANNEL", "0").split()))
 
 # Bot Settings
 BOT_NAME = "@InstaThozhanBot"
-BOT_VERSION = "3.2"
+BOT_VERSION = "4.0"
 
 # Channel and Support Links
 UPDATE_CHANNEL_URL = "https://t.me/SteveBotz"

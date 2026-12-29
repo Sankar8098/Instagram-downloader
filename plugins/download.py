@@ -10,6 +10,7 @@ from pyrogram.types import Message
 import captions
 import config
 import instagram
+import reel_engine
 from database import db_manager
 
 SEMAPHORE = asyncio.Semaphore(config.MAX_CONCURRENT)
@@ -136,6 +137,49 @@ async def send_album(message, batch, start, total, meta, summary, status):
             await asyncio.sleep(exc.value + 1)
 
 
+@Client.on_message(filters.private & filters.command(["fix", "merge"]))
+async def local_video(client: Client, message: Message):
+    # /fix is a reply to a video. /merge is an audio caption replying to a video.
+    source = message.reply_to_message
+    merge = message.command[0].lower() == "merge"
+    original = (source.video or source.document or source.animation) if source else None
+    track = (message.audio or message.voice or message.document) if merge else None
+    if not original or (merge and not track):
+        return await message.reply_text(
+            "வீடியோவை அனுப்பி அதற்கு Reply செய்து /fix அனுப்புங்கள்.\n"
+            "தனி ஆடியோ சேர்க்க, வீடியோவுக்கு Reply செய்து ஆடியோ கோப்பின் caption-ல் /merge கொடுங்கள்."
+        )
+    if any((part.file_size or 0) > config.MAX_FILE_SIZE for part in (original, track) if part):
+        return await message.reply_text("கோப்பு 2 GB அளவைத் தாண்டுகிறது.")
+    uid = message.from_user.id
+    if uid in BUSY:
+        return await message.reply_text("⏳ முந்தைய வேலை முடியும் வரை காத்திருங்கள்.")
+    status = await message.reply_text("🎬 கோப்பைச் சரிபார்க்கிறேன்...")
+    BUSY.add(uid)
+    try:
+        async with SEMAPHORE:
+            with tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                video = await source.download(file_name=str(folder / "input.bin"))
+                audio = await message.download(file_name=str(folder / "track.bin")) if merge else None
+                if not video or (merge and not audio):
+                    raise instagram.DownloadError("கோப்பைப் பதிவிறக்க முடியவில்லை.")
+                result = folder / "InstaThozhan.mp4"
+                await reel_engine.prepare_upload(Path(video), Path(audio) if audio else None, result)
+                if result.stat().st_size > config.MAX_FILE_SIZE:
+                    raise instagram.DownloadError("முடிவுக் கோப்பு 2 GB அளவைத் தாண்டுகிறது.")
+                await message.reply_video(str(result), supports_streaming=True,
+                                          **await instagram.video_info(result))
+                await status.delete()
+    except instagram.DownloadError as exc:
+        await status.edit_text(f"❌ {exc}")
+    except Exception as exc:
+        print(f"Local video failed: {type(exc).__name__}")
+        await status.edit_text("கோப்பை மாற்ற முடியவில்லை. வீடியோ மற்றும் ஆடியோ கோப்புகளைச் சரிபாருங்கள்.")
+    finally:
+        BUSY.discard(uid)
+
+
 @Client.on_message((filters.private | filters.group) & filters.text & (~filters.regex(r"^/") | filters.command(["original", "silent"])))
 async def handle_link(client: Client, message: Message):
     url = instagram.find_link(message.text)
@@ -160,7 +204,7 @@ async def handle_link(client: Client, message: Message):
             await status.edit_text("📥 **சிறந்த தரத்தில் பதிவிறக்குகிறேன்...**")
             with tempfile.TemporaryDirectory() as tmp:
                 bar = Progress(status, 3 if private else 6)
-                files = await instagram.download(url, Path(tmp), bar.update,
+                files = await reel_engine.download(url, Path(tmp), bar.update,
                                                  allow_silent=message.text.lower().startswith("/silent"))
                 many = len(files) > 1
                 count = f" ({len(files)} கோப்புகள்)" if many else ""
