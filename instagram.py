@@ -219,24 +219,64 @@ def _resolve_share(url: str) -> str:
     return url
 
 
+def _page_audio(url: str, track: str, *, simulate=False):
+    """Use the public post HTML when the normal API response omits DASH audio."""
+    from yt_dlp import YoutubeDL
+    from yt_dlp.extractor.instagram import InstagramIE
+
+    # Keep this extractor isolated from other downloads and the default client.
+    class PublicPageIE(InstagramIE):
+        _can_impersonate = False
+
+    options = {
+        "format": "ba[acodec^=mp4a]/ba/b[ext=mp4]",
+        "outtmpl": track, "noplaylist": True, "quiet": True,
+        "socket_timeout": 15, "retries": 1, "simulate": simulate,
+    }
+    with YoutubeDL(options, auto_init=False) as ydl:
+        ydl.add_info_extractor(PublicPageIE())
+        return ydl.extract_info(url, download=not simulate)
+
+
+def _failure_reason(err: str) -> str:
+    # Log categories only. CDN URLs and query strings can contain credentials.
+    for reason in ("HTTP Error 403", "HTTP Error 429", "Requested format is not available",
+                   "login page", "empty media response", "timed out", "No such file",
+                   "Unable to download", "SSL", "ffmpeg"):
+        if reason.lower() in err.lower():
+            return reason
+    return "unclassified"
+
+
 async def _recover_reel(url: str, video: Path, folder: Path, on_line) -> Path | None:
     """Use only the audio rendition from this same single Reel."""
     track = folder / "source.m4a"
     output = video.with_name("recovered.mp4")
     try:
-        code, _, _ = await _run(
-            sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
-            "-f", "ba[ext=m4a]", "-o", str(track), url,
-            timeout=config.DOWNLOAD_TIMEOUT, on_line=on_line,
-        )
-        if code or not track.is_file() or not await _audio_codec(track):
+        attempts = [
+            [sys.executable, str(Path(__file__).resolve()), "--page-audio", url, str(track)],
+            [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+             "-f", "ba", "-o", str(track), url],
+        ]
+        for cmd in attempts:
+            track.unlink(missing_ok=True)
+            try:
+                code, _, err = await _run(*cmd, timeout=config.DOWNLOAD_TIMEOUT, on_line=on_line)
+            except asyncio.TimeoutError:
+                continue
+            if not code and track.is_file() and await _audio_codec(track):
+                break
+            print(f"Reel audio attempt failed: {_failure_reason(err)}")
+        else:
             return None
         code, _, _ = await _run(
             "ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(video), "-i", str(track),
-            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "copy",
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a",
+            "copy" if await _audio_codec(track) == "aac" else "aac",
             "-movflags", "+faststart", str(output), timeout=120,
         )
         if not code and await _audio_codec(output) == "aac":
+            print("Recovered Reel audio and verified AAC")
             return output
     except (OSError, asyncio.TimeoutError):
         pass
@@ -255,6 +295,7 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
     media = folder / "media"
     saved = folder / "fallback"
     best = None
+    recovery_tried = False
     log = ""
     commands = _commands(url, media)
     if "/p/" in url:
@@ -273,7 +314,7 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
                 continue
             log += err[-1500:]
             if code:
-                print(f"{cmd[2]} failed (exit {code})")
+                print(f"{cmd[2]} failed (exit {code}): {_failure_reason(err)}")
                 continue
             files = sorted(
                 f for f in media.iterdir() if f.suffix.lower() in VIDEO_EXT | IMAGE_EXT
@@ -291,6 +332,11 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
             continue
         if with_audio == len(videos):
             return files
+        if not recovery_tried and len(files) == 1 and "/reel" in url:
+            recovery_tried = True
+            recovered = await _recover_reel(url, files[0], folder, on_line)
+            if recovered:
+                return [recovered]
         print("Missing audio stream, trying another Instagram format")
         shutil.rmtree(saved, ignore_errors=True)
         media.rename(saved)
@@ -301,9 +347,6 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
         shutil.rmtree(media, ignore_errors=True)
         saved.rename(media)
         if len(best[1]) == 1 and "/reel" in url:
-            recovered = await _recover_reel(url, best[1][0], folder, on_line)
-            if recovered:
-                return [recovered]
             raise DownloadError("இந்த ரீலின் ஆடியோ கிடைக்கவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்.")
         return best[1]
 
@@ -375,3 +418,5 @@ async def video_info(path: Path) -> dict:
     return info
 
 
+if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "--page-audio":
+    _page_audio(sys.argv[2], sys.argv[3])

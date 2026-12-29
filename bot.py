@@ -76,6 +76,7 @@ async def main():
         return
 
     await app.start()
+    config.BOT_NAME = f"@{app.me.username}" if app.me.username else app.me.first_name
     print("✅ Telegram bot started")
 
     await notify_owner_restart()
