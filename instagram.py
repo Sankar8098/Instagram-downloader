@@ -6,6 +6,7 @@ import shutil
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 
 import config
@@ -98,7 +99,9 @@ def _commands(url: str, media: Path) -> list[list[str]]:
         combined = ytdlp.copy()
         combined[combined.index("-f") + 1] = "b[ext=mp4]/b"
         commands.append(combined)
-    return [gallery, *commands] if "/p/" in url else [*commands, gallery]
+    # gallery-dl can also request Instagram's progressive MP4 instead of DASH.
+    merged = gallery[:-1] + ["-o", "extractor.instagram.videos=merged", url]
+    return [gallery, merged, *commands] if "/p/" in url else [*commands, gallery, merged]
 
 
 def _post_media_url(url: str) -> str:
@@ -194,6 +197,52 @@ def read_meta(media: Path) -> dict:
     return {}
 
 
+def _resolve_share(url: str) -> str:
+    """Resolve only Instagram's first redirect; never fetch an arbitrary target."""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    try:
+        opener = urllib.request.build_opener(NoRedirect)
+        with opener.open(url, timeout=10):
+            return url
+    except urllib.error.HTTPError as response:
+        with response:
+            target = urlsplit(response.headers.get("Location", ""))
+        if target.scheme == "https" and target.hostname in ("www.instagram.com", "instagram.com"):
+            match = re.fullmatch(r"/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)/?", target.path)
+            if match:
+                return f"https://www.instagram.com/{match[1]}/{match[2]}/"
+    except (OSError, ValueError):
+        pass
+    return url
+
+
+async def _recover_reel(url: str, video: Path, folder: Path, on_line) -> Path | None:
+    """Use only the audio rendition from this same single Reel."""
+    track = folder / "source.m4a"
+    output = video.with_name("recovered.mp4")
+    try:
+        code, _, _ = await _run(
+            sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+            "-f", "ba[ext=m4a]", "-o", str(track), url,
+            timeout=config.DOWNLOAD_TIMEOUT, on_line=on_line,
+        )
+        if code or not track.is_file() or not await _audio_codec(track):
+            return None
+        code, _, _ = await _run(
+            "ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(video), "-i", str(track),
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "copy",
+            "-movflags", "+faststart", str(output), timeout=120,
+        )
+        if not code and await _audio_codec(output) == "aac":
+            return output
+    except (OSError, asyncio.TimeoutError):
+        pass
+    return None
+
+
 async def download(url: str, folder: Path, progress=None) -> list[Path]:
     async def on_line(line: str):
         _, vcodec, *values = line.split("|")
@@ -201,6 +250,8 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
         if progress and len(values) == 4:
             await progress(f"📥 {label} பதிவிறக்குகிறேன்", *map(_number, values))
 
+    if "/share/" in url:
+        url = await asyncio.to_thread(_resolve_share, url)
     media = folder / "media"
     saved = folder / "fallback"
     best = None
@@ -222,6 +273,7 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
                 continue
             log += err[-1500:]
             if code:
+                print(f"{cmd[2]} failed (exit {code})")
                 continue
             files = sorted(
                 f for f in media.iterdir() if f.suffix.lower() in VIDEO_EXT | IMAGE_EXT
@@ -245,9 +297,14 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
         best = (score, files)
 
     if best is not None:
-        # A genuinely silent original should still be delivered.
+        # Keep complete carousels. Never pair a soundtrack with an arbitrary slide.
         shutil.rmtree(media, ignore_errors=True)
         saved.rename(media)
+        if len(best[1]) == 1 and "/reel" in url:
+            recovered = await _recover_reel(url, best[1][0], folder, on_line)
+            if recovered:
+                return [recovered]
+            raise DownloadError("இந்த ரீலின் ஆடியோ கிடைக்கவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்.")
         return best[1]
 
     print(f"download failed for {url}:\n{log}")
@@ -316,4 +373,5 @@ async def video_info(path: Path) -> dict:
     except Exception as e:
         print(f"⚠️ video info failed: {e}")
     return info
+
 
