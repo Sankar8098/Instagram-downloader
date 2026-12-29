@@ -96,6 +96,9 @@ def _commands(url: str, media: Path) -> list[list[str]]:
     ]
     # /p/ me photos/carousel ho sakte hain (yt-dlp photo download nahi karta)
     commands = [ytdlp]
+    if "/reel" in url and shutil.which("ffmpeg"):
+        # Some Instagram responses omit the audio rendition on one address family.
+        commands.insert(0, ytdlp[:-1] + ["--force-ipv4", url])
     if shutil.which("ffmpeg"):
         combined = ytdlp.copy()
         combined[combined.index("-f") + 1] = "b[ext=mp4]/b"
@@ -380,6 +383,8 @@ async def _recover_reel(url: str, video: Path, folder: Path, on_line) -> Path | 
         attempts += [
             [sys.executable, str(Path(__file__).resolve()), "--page-audio", url, str(track)],
             [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+             "--force-ipv4", "-f", "ba", "-o", str(track), url],
+            [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
              "-f", "ba", "-o", str(track), url],
         ]
         length = await _stream_duration(video, "v:0")
@@ -408,7 +413,7 @@ async def _recover_reel(url: str, video: Path, folder: Path, on_line) -> Path | 
     return None
 
 
-async def download(url: str, folder: Path, progress=None) -> list[Path]:
+async def download(url: str, folder: Path, progress=None, *, allow_silent=False) -> list[Path]:
     async def on_line(line: str):
         _, vcodec, *values = line.split("|")
         label = "ஆடியோவை" if vcodec == "none" else "வீடியோவை"
@@ -445,6 +450,9 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
                 continue
             log += err[-1500:]
             if code:
+                if "--force-ipv4" in cmd:
+                    print("IPv4 Reel download failed:", _failure_reason(err))
+                    continue
                 print(f"{cmd[2]} failed (exit {code}): {_failure_reason(err)}")
                 continue
             files = sorted(
@@ -458,8 +466,13 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
         with_audio = sum(bool(codec) for codec in await asyncio.gather(
             *(_audio_codec(f) for f in videos)
         ))
+        if allow_silent and len(files) == 1 and videos and not with_audio:
+            return files
         score = (len(files), with_audio, len(videos))
         if with_audio == len(videos) and (best is None or score > best[0]):
+            if videos:
+                method = "IPv4" if cmd and "--force-ipv4" in cmd else "standard"
+                print(f"Verified audio on {with_audio} video(s), method={method}")
             return files
         if cmd != "graphql" and not with_audio and videos and not recovery_tried and len(files) == 1 and "/reel" in url:
             recovery_tried = True
@@ -477,8 +490,8 @@ async def download(url: str, folder: Path, progress=None) -> list[Path]:
         # Keep complete carousels. Never pair a soundtrack with an arbitrary slide.
         shutil.rmtree(media, ignore_errors=True)
         saved.rename(media)
-        if len(best[1]) == 1 and "/reel" in url:
-            raise DownloadError("இந்த ரீலின் ஆடியோ கிடைக்கவில்லை. சிறிது நேரம் கழித்து மீண்டும் முயற்சி செய்யுங்கள்.")
+        if not allow_silent and len(best[1]) == 1 and "/reel" in url:
+            raise DownloadError("Instagram வழங்கிய வீடியோவில் ஆடியோ இல்லை. ஒலியில்லாத வீடியோவைப் பெற /silent என்று டைப் செய்து ரீல் இணைப்பைச் சேர்க்கவும்.")
         return best[1]
 
     print(f"Download attempts exhausted: {_failure_reason(log)}")

@@ -19,7 +19,7 @@ AUTH_CHANNELS = list(map(int, os.environ.get("AUTH_CHANNEL", "0").split()))
 
 # Bot Settings
 BOT_NAME = "@InstaThozhanBot"
-BOT_VERSION = "3.1"
+BOT_VERSION = "3.2"
 
 # Channel and Support Links
 UPDATE_CHANNEL_URL = "https://t.me/SteveBotz"
@@ -30,3 +30,4 @@ MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT", "2"))   # ek saath kitne downlo
 DOWNLOAD_TIMEOUT = int(os.getenv("DOWNLOAD_TIMEOUT", "300"))  # seconds
 MAX_FILES = int(os.getenv("MAX_FILES", "20"))             # ek link se max files
 MAX_FILE_SIZE = 2000 * 1024 * 1024                        # Telegram bot limit (~2GB)
+

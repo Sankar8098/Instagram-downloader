@@ -136,7 +136,7 @@ async def send_album(message, batch, start, total, meta, summary, status):
             await asyncio.sleep(exc.value + 1)
 
 
-@Client.on_message((filters.private | filters.group) & filters.text & (~filters.regex(r"^/") | filters.command("original")))
+@Client.on_message((filters.private | filters.group) & filters.text & (~filters.regex(r"^/") | filters.command(["original", "silent"])))
 async def handle_link(client: Client, message: Message):
     url = instagram.find_link(message.text)
     private = message.chat.type == enums.ChatType.PRIVATE
@@ -160,7 +160,8 @@ async def handle_link(client: Client, message: Message):
             await status.edit_text("📥 **சிறந்த தரத்தில் பதிவிறக்குகிறேன்...**")
             with tempfile.TemporaryDirectory() as tmp:
                 bar = Progress(status, 3 if private else 6)
-                files = await instagram.download(url, Path(tmp), bar.update)
+                files = await instagram.download(url, Path(tmp), bar.update,
+                                                 allow_silent=message.text.lower().startswith("/silent"))
                 many = len(files) > 1
                 count = f" ({len(files)} கோப்புகள்)" if many else ""
                 await status.edit_text(f"📤 **பதிவேற்றுகிறேன்{count}...**")
@@ -194,3 +195,4 @@ async def handle_link(client: Client, message: Message):
             await status.edit_text("❌ பிழை ஏற்பட்டது. மீண்டும் முயற்சி செய்யுங்கள்.")
     finally:
         BUSY.discard(user_id)
+

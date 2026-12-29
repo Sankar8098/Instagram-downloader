@@ -1,11 +1,11 @@
 """Fetch public post metadata, with no Instagram account or user cookies."""
 import asyncio
-import json
 import os
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
 import aiohttp
+import riad_azz
 
 
 def _urls(node):
@@ -73,31 +73,25 @@ def session():
 
 
 async def lookup(client, url, code, limit):
-    async with client.get(url, allow_redirects=False, timeout=7) as response:
-        if response.status in (401, 403, 429):
-            return None
-        csrf = response.cookies.get("csrftoken")
-    headers = {"Referer": url, "X-IG-App-ID": "1217981644879628"}
-    if csrf:
-        headers["X-CSRFToken"] = csrf.value
-    for doc in ("27128499623469141", "8845758582119845"):
-        variables = {"shortcode": code}
-        if doc == "27128499623469141":
-            variables["__relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider"] = False
-        else:
-            variables.update(fetch_tagged_user_count=None, hoisted_comment_id=None, hoisted_reply_id=None)
-        params = {"doc_id": doc, "variables": json.dumps(variables, separators=(",", ":")), "server_timestamps": "true"}
-        async with client.get("https://www.instagram.com/graphql/query", params=params, headers=headers,
-                              allow_redirects=False, timeout=9) as response:
-            if response.status in (401, 403, 429):
-                print(f"GraphQL unavailable: HTTP {response.status}")
-                return None
-            if response.status != 200 or response.content_type != "application/json":
-                continue
-            result = parse(await response.json(), code, limit)
-            if result:
-                return result
-    return None
+    path = urlsplit(url).path.rstrip("/").split("/")[-2]
+    result = await asyncio.wait_for(
+        riad_azz.fetch_instagram_media(client, code, "reel" if path == "reels" else path),
+        timeout=27,
+    )
+    if not result:
+        return None
+    payload, links, caption = result
+    parsed = parse(payload, code, limit)
+    if parsed:
+        items, meta = parsed
+        if not meta.get("description"):
+            meta["description"] = caption
+        # Preserve the supplied extractor's direct URL as an additional candidate.
+        if len(links[:limit]) == len(items):
+            for (kind, urls, _), item in zip(items, links):
+                if item["type"] == kind and item["url"] not in urls:
+                    urls.append(item["url"])
+    return parsed
 
 
 async def save(client, url, target, limit, progress, label):
